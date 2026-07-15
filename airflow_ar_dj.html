@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AIRFLOW — AR DJ</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root{
+    --void:#020203;
+    --line: rgba(255,255,255,0.1);
+    --text-dim: rgba(255,255,255,0.5);
+    --deckA:#6fc8ff;
+    --deckB:#ffb37a;
+    --white:#f4f6f8;
+    --hot:#ff5f8a;
+    --kill:#ff3b3b;
+    --cue:#9dff8a;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ width:100%; height:100%; background:var(--void); color:#f2f2f5; font-family:'Space Grotesk',sans-serif; overflow:hidden; }
+
+  #stage{ position:relative; width:100vw; height:100vh; }
+  #webcam{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); opacity:0.98; filter:brightness(1.0) saturate(1.05) contrast(1.03); }
+  #glcanvas{ position:absolute; inset:0; width:100%; height:100%; z-index:3; }
+  #vignette{ position:absolute; inset:0; pointer-events:none; z-index:7; background: radial-gradient(130% 95% at 50% 50%, transparent 55%, rgba(0,0,0,0.4) 100%); }
+  #flash{ position:absolute; inset:0; pointer-events:none; z-index:8; background:#fff; opacity:0; }
+
+  #hud{ position:absolute; top:0; left:0; right:0; display:flex; justify-content:space-between; padding:24px 28px; z-index:10; pointer-events:none; }
+  #hud .brand{ font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.18em; color:var(--text-dim); text-transform:uppercase; text-shadow:0 1px 6px rgba(0,0,0,0.8); }
+  #hud .brand strong{ color:#fff; font-weight:500; }
+  #readout{ font-family:'JetBrains Mono',monospace; font-size:11px; text-align:right; color:var(--text-dim); line-height:1.85; text-shadow:0 1px 6px rgba(0,0,0,0.8); }
+  #readout .row{ display:flex; gap:10px; justify-content:flex-end; align-items:center; }
+  #readout .bar{ width:60px; height:3px; background:rgba(255,255,255,0.2); position:relative; overflow:hidden; border-radius:2px; }
+  #readout .bar i{ position:absolute; left:0; top:0; height:100%; background:linear-gradient(90deg,var(--deckA),var(--deckB)); width:0%; }
+  #readout .lbl{ width:60px; text-align:left; color:#fff; }
+
+  #fxRow{ position:absolute; top:76px; left:50%; transform:translateX(-50%); z-index:10; display:flex; gap:8px; flex-wrap:wrap; justify-content:center; max-width:640px; pointer-events:none; }
+  .fxDot{ font-family:'JetBrains Mono',monospace; font-size:9.5px; letter-spacing:0.06em; padding:6px 11px; border-radius:100px; border:1px solid var(--line); color: var(--text-dim); background: rgba(5,5,7,0.5); backdrop-filter: blur(6px); transition: all 0.15s ease; }
+  .fxDot.on.scratch{ color:#08080b; background: var(--deckA); border-color: var(--deckA); box-shadow:0 0 14px rgba(111,200,255,0.6); }
+  .fxDot.on.loop{ color:#08080b; background: var(--deckB); border-color: var(--deckB); box-shadow:0 0 14px rgba(255,179,122,0.6); }
+  .fxDot.on.echo{ color:#08080b; background: var(--hot); border-color: var(--hot); box-shadow:0 0 14px rgba(255,95,138,0.6); }
+  .fxDot.on.kill{ color:#08080b; background: var(--kill); border-color: var(--kill); box-shadow:0 0 14px rgba(255,59,59,0.6); }
+  .fxDot.on.spin{ color:#08080b; background:#fff; border-color:#fff; box-shadow:0 0 14px rgba(255,255,255,0.8); }
+  .fxDot.armed{ color:#08080b; background: var(--cue); border-color: var(--cue); }
+  .fxDot.set{ color: var(--cue); border-color: var(--cue); }
+
+  #xf{ position:absolute; top:122px; left:50%; transform:translateX(-50%); z-index:10; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  #xf .labels{ display:flex; justify-content:space-between; width:200px; font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:0.08em; text-shadow:0 1px 4px rgba(0,0,0,0.8); }
+  #xf .labels span:first-child{ color:var(--deckA); }
+  #xf .labels span:last-child{ color:var(--deckB); }
+  #xf .track{ width:200px; height:4px; background:rgba(255,255,255,0.2); border-radius:4px; position:relative; overflow:hidden; }
+  #xf .fill{ position:absolute; top:0; left:0; height:100%; width:50%; background:linear-gradient(90deg, var(--deckA), var(--deckB)); }
+  #xf .dot{ position:absolute; top:50%; left:50%; width:10px; height:10px; border-radius:50%; background:#fff; transform:translate(-50%,-50%); box-shadow:0 0 12px rgba(255,255,255,0.9); }
+
+  #footer{ position:absolute; bottom:0; left:0; right:0; display:flex; flex-direction:column; align-items:center; gap:10px; padding:20px; z-index:10; }
+  #footer .hint{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:0.05em; color:var(--text-dim); text-transform:uppercase; pointer-events:none; text-align:center; max-width:760px; line-height:1.6; text-shadow:0 1px 6px rgba(0,0,0,0.9); }
+
+  #deckBar{ display:flex; align-items:center; gap:14px; pointer-events:auto; }
+  .deck{ display:flex; align-items:center; gap:9px; background: rgba(5,5,7,0.6); border:1px solid var(--line); backdrop-filter: blur(10px); padding:9px 14px; border-radius:100px; }
+  .deck .tag{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:0.1em; padding:3px 8px; border-radius:100px; }
+  .deck.a .tag{ background: rgba(111,200,255,0.18); color:var(--deckA); }
+  .deck.b .tag{ background: rgba(255,179,122,0.18); color:var(--deckB); }
+  .deck label{ font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--text-dim); max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .deck button.upload{ font-family:'JetBrains Mono',monospace; font-size:9.5px; letter-spacing:0.05em; color:#fff; background:transparent; border:1px solid var(--line); padding:5px 11px; border-radius:100px; cursor:pointer; }
+  .deck button.upload:hover{ border-color: rgba(255,255,255,0.4); }
+  input[type=file]{ display:none; }
+
+  #masterPlay{ width:42px; height:42px; border-radius:50%; border:1px solid var(--line); background: rgba(255,255,255,0.1); color:#fff; cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center; }
+  #masterPlay:hover{ background: rgba(255,255,255,0.2); }
+
+  #startOverlay{ position:absolute; inset:0; z-index:100; background:var(--void); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; text-align:center; padding:32px; }
+  #startOverlay h1{ font-size:clamp(26px,4.6vw,44px); font-weight:700; letter-spacing:-0.02em; background: linear-gradient(120deg, var(--white), var(--deckA) 40%, var(--hot) 75%, var(--deckB) 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #startOverlay p{ max-width:520px; color:var(--text-dim); font-size:13px; line-height:1.7; font-family:'JetBrains Mono',monospace; }
+  #startBtn{ font-family:'Space Grotesk',sans-serif; font-weight:500; font-size:15px; padding:16px 40px; background:#fff; color:#08080b; border:none; border-radius:100px; cursor:pointer; transition: transform .15s ease, box-shadow .15s ease; }
+  #startBtn:hover{ transform:translateY(-2px); box-shadow:0 8px 30px rgba(111,200,255,0.3); }
+  #startOverlay .legend{ display:grid; grid-template-columns:1fr 1fr; gap:8px 22px; margin-top:2px; text-align:left; }
+  #startOverlay .legend div{ font-family:'JetBrains Mono',monospace; font-size:10px; color:var(--text-dim); display:flex; align-items:center; gap:8px; }
+  #startOverlay .legend span{ width:7px; height:7px; border-radius:50%; background:var(--deckA); display:inline-block; flex-shrink:0; }
+  #err{ position:absolute; bottom:150px; left:50%; transform:translateX(-50%); font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--hot); display:none; z-index:200; }
+  .fade-out{ opacity:0 !important; pointer-events:none; transition:opacity .6s ease; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="glcanvas"></canvas>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+
+  <div id="hud">
+    <div class="brand"><strong>AIRFLOW</strong> / ar dj</div>
+    <div id="readout">
+      <div class="row"><span class="lbl">FILTER</span><div class="bar"><i id="bar-filter"></i></div></div>
+      <div class="row"><span class="lbl">VOLUME</span><div class="bar"><i id="bar-volume"></i></div></div>
+      <div class="row"><span class="lbl">BASS</span><div class="bar"><i id="bar-bass"></i></div></div>
+    </div>
+  </div>
+
+  <div id="fxRow">
+    <div class="fxDot scratch" id="fxScratch">SCRATCH</div>
+    <div class="fxDot loop" id="fxLoop">LOOP</div>
+    <div class="fxDot echo" id="fxEcho">ECHO</div>
+    <div class="fxDot kill" id="fxLow">LOW</div>
+    <div class="fxDot kill" id="fxMid">MID</div>
+    <div class="fxDot kill" id="fxHigh">HIGH</div>
+    <div class="fxDot" id="fxCue1">CUE 1</div>
+    <div class="fxDot" id="fxCue2">CUE 2</div>
+    <div class="fxDot" id="fxCue3">CUE 3</div>
+    <div class="fxDot spin" id="fxSpin">SPINBACK</div>
+  </div>
+
+  <div id="xf">
+    <div class="labels"><span>DECK A</span><span>DECK B</span></div>
+    <div class="track"><div class="fill" id="xfFill"></div><div class="dot" id="xfDot"></div></div>
+  </div>
+
+  <div id="footer">
+    <div id="deckBar">
+      <div class="deck a"><span class="tag">A</span><label id="labelA">no track</label><button class="upload" onclick="document.getElementById('fileA').click()">LOAD</button><input type="file" id="fileA" accept="audio/*"></div>
+      <button id="masterPlay">▶</button>
+      <div class="deck b"><span class="tag">B</span><label id="labelB">no track</label><button class="upload" onclick="document.getElementById('fileB').click()">LOAD</button><input type="file" id="fileB" accept="audio/*"></div>
+    </div>
+    <div class="hint">hands apart/together = crossfade · pinch = filter · spread = volume · L-fist = scratch+bend · R-fist = loop · both fists = echo · L-hand 1/2/3 fingers = kill low/mid/high · R-hand 1/2/3 fingers hold = set cue, tap = jump · swipe hand down fast = spinback</div>
+  </div>
+
+  <div id="err"></div>
+
+  <div id="startOverlay">
+    <h1>AIRFLOW — AR DJ</h1>
+    <p>You, fully visible, with real water your hands actually touch — and a full DJ rig underneath it. Load two tracks and go.</p>
+    <div class="legend">
+      <div><span></span>HANDS APART/TOGETHER → CROSSFADE</div>
+      <div><span></span>PINCH / SPREAD → FILTER / VOLUME</div>
+      <div><span></span>LEFT FIST → SCRATCH + PITCH BEND</div>
+      <div><span></span>RIGHT FIST → LOOP / BEAT-REPEAT</div>
+      <div><span></span>BOTH FISTS → ECHO THROW</div>
+      <div><span></span>LEFT 1/2/3 FINGERS → KILL LOW/MID/HIGH</div>
+      <div><span></span>RIGHT 1/2/3 FINGERS → HOLD=SET CUE, TAP=JUMP</div>
+      <div><span></span>FAST DOWNWARD SWIPE → SPINBACK</div>
+    </div>
+    <button id="startBtn">ENTER — ENABLE CAMERA + AUDIO</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script>
+(function(){
+  const video = document.getElementById('webcam');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const errEl = document.getElementById('err');
+  const masterPlay = document.getElementById('masterPlay');
+  const fileA = document.getElementById('fileA');
+  const fileB = document.getElementById('fileB');
+  const labelA = document.getElementById('labelA');
+  const labelB = document.getElementById('labelB');
+  const xfFill = document.getElementById('xfFill');
+  const xfDot = document.getElementById('xfDot');
+  const flashEl = document.getElementById('flash');
+
+  const fxScratch = document.getElementById('fxScratch');
+  const fxLoop = document.getElementById('fxLoop');
+  const fxEcho = document.getElementById('fxEcho');
+  const fxLow = document.getElementById('fxLow');
+  const fxMid = document.getElementById('fxMid');
+  const fxHigh = document.getElementById('fxHigh');
+  const fxCue1 = document.getElementById('fxCue1');
+  const fxCue2 = document.getElementById('fxCue2');
+  const fxCue3 = document.getElementById('fxCue3');
+  const fxSpin = document.getElementById('fxSpin');
+  const cueEls = [null, fxCue1, fxCue2, fxCue3];
+
+  const barFilter = document.getElementById('bar-filter');
+  const barVolume = document.getElementById('bar-volume');
+  const barBass = document.getElementById('bar-bass');
+
+  function showError(msg){ errEl.textContent = msg; errEl.style.display='block'; }
+  function lerp(a,b,t){ return a+(b-a)*t; }
+  function clamp01(x){ return Math.min(1, Math.max(0, x)); }
+  function clamp(x,a,b){ return Math.min(b, Math.max(a, x)); }
+
+  // ---------------- AUDIO GRAPH (decks -> filter -> 3-band EQ -> master) ----------------
+  let audioCtx, analyser, masterFilter, masterGain;
+  let audioElA, audioElB, srcA, srcB, gainA, gainB;
+  let delayNode, feedbackGain, echoWetGain;
+  let lowShelf, midPeak, highShelf, lowGain, midGain, highGain, eqSum;
+  let freqData, bassE=0, midE=0, trebE=0, bassAvg=0.2, lastFlash=0;
+  let audioGraphBuilt = false, isPlaying = false;
+  const eqKill = { low:false, mid:false, high:false };
+
+  function buildAudioGraph(){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+
+    masterFilter = audioCtx.createBiquadFilter();
+    masterFilter.type = 'lowpass';
+    masterFilter.frequency.value = 18000;
+    masterFilter.Q.value = 0.7;
+
+    lowShelf = audioCtx.createBiquadFilter(); lowShelf.type='lowshelf'; lowShelf.frequency.value=320;
+    midPeak = audioCtx.createBiquadFilter(); midPeak.type='peaking'; midPeak.frequency.value=1200; midPeak.Q.value=0.9;
+    highShelf = audioCtx.createBiquadFilter(); highShelf.type='highshelf'; highShelf.frequency.value=3200;
+    lowGain = audioCtx.createGain(); lowGain.gain.value=1;
+    midGain = audioCtx.createGain(); midGain.gain.value=1;
+    highGain = audioCtx.createGain(); highGain.gain.value=1;
+    eqSum = audioCtx.createGain(); eqSum.gain.value=1;
+
+    masterFilter.connect(lowShelf); lowShelf.connect(lowGain); lowGain.connect(eqSum);
+    masterFilter.connect(midPeak); midPeak.connect(midGain); midGain.connect(eqSum);
+    masterFilter.connect(highShelf); highShelf.connect(highGain); highGain.connect(eqSum);
+
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.85;
+
+    delayNode = audioCtx.createDelay(2.0);
+    delayNode.delayTime.value = 0.34;
+    feedbackGain = audioCtx.createGain(); feedbackGain.gain.value = 0.48;
+    echoWetGain = audioCtx.createGain(); echoWetGain.gain.value = 0.0;
+    delayNode.connect(feedbackGain); feedbackGain.connect(delayNode); delayNode.connect(echoWetGain);
+
+    audioElA = new Audio(); audioElA.loop = true; audioElA.crossOrigin='anonymous';
+    audioElB = new Audio(); audioElB.loop = true; audioElB.crossOrigin='anonymous';
+    srcA = audioCtx.createMediaElementSource(audioElA);
+    srcB = audioCtx.createMediaElementSource(audioElB);
+    gainA = audioCtx.createGain(); gainA.gain.value = 1.0;
+    gainB = audioCtx.createGain(); gainB.gain.value = 0.0;
+    srcA.connect(gainA); srcB.connect(gainB);
+    gainA.connect(masterFilter); gainB.connect(masterFilter);
+    masterFilter.connect(delayNode);
+
+    eqSum.connect(masterGain);
+    masterGain.connect(analyser);
+    echoWetGain.connect(analyser);
+    analyser.connect(audioCtx.destination);
+
+    audioGraphBuilt = true;
+  }
+
+  fileA.addEventListener('change', (e) => {
+    const f = e.target.files[0]; if(!f) return;
+    audioElA.src = URL.createObjectURL(f);
+    labelA.textContent = f.name;
+    if(isPlaying) audioElA.play().catch(()=>{});
+  });
+  fileB.addEventListener('change', (e) => {
+    const f = e.target.files[0]; if(!f) return;
+    audioElB.src = URL.createObjectURL(f);
+    labelB.textContent = f.name;
+    if(isPlaying) audioElB.play().catch(()=>{});
+  });
+
+  masterPlay.addEventListener('click', () => {
+    if(!audioElA.src && !audioElB.src){ fileA.click(); return; }
+    isPlaying = !isPlaying;
+    if(isPlaying){
+      if(audioElA.src) audioElA.play().catch(()=>{});
+      if(audioElB.src) audioElB.play().catch(()=>{});
+      masterPlay.textContent = '❚❚';
+    } else {
+      audioElA.pause(); audioElB.pause();
+      masterPlay.textContent = '▶';
+    }
+  });
+
+  function setCrossfade(x){
+    const a = Math.cos(x * Math.PI/2);
+    const b = Math.sin(x * Math.PI/2);
+    if(audioGraphBuilt){
+      gainA.gain.setTargetAtTime(a, audioCtx.currentTime, 0.05);
+      gainB.gain.setTargetAtTime(b, audioCtx.currentTime, 0.05);
+    }
+    xfFill.style.width = (x*100)+'%';
+    xfDot.style.left = (x*100)+'%';
+  }
+
+  function dominantEl(xf){ return xf < 0.5 ? audioElA : audioElB; }
+
+  function applyEqKill(){
+    if(!audioGraphBuilt) return;
+    const t = audioCtx.currentTime;
+    lowGain.gain.setTargetAtTime(eqKill.low?0:1, t, 0.03);
+    midGain.gain.setTargetAtTime(eqKill.mid?0:1, t, 0.03);
+    highGain.gain.setTargetAtTime(eqKill.high?0:1, t, 0.03);
+    fxLow.classList.toggle('on', eqKill.low);
+    fxMid.classList.toggle('on', eqKill.mid);
+    fxHigh.classList.toggle('on', eqKill.high);
+  }
+
+  function updateAudioBands(){
+    if(!audioGraphBuilt) return;
+    analyser.getByteFrequencyData(freqData);
+    const n = freqData.length;
+    let bass=0, mid=0, treb=0;
+    const bassEnd = Math.floor(n*0.08), midEnd = Math.floor(n*0.35);
+    for(let i=0;i<bassEnd;i++) bass += freqData[i];
+    for(let i=bassEnd;i<midEnd;i++) mid += freqData[i];
+    for(let i=midEnd;i<n;i++) treb += freqData[i];
+    bass /= (bassEnd*255); mid /= ((midEnd-bassEnd)*255); treb /= ((n-midEnd)*255);
+    bassE = lerp(bassE, bass, 0.28);
+    midE = lerp(midE, mid, 0.2);
+    trebE = lerp(trebE, treb, 0.2);
+    bassAvg = lerp(bassAvg, bass, 0.02);
+
+    const now = performance.now();
+    if(bass > bassAvg*1.6 && bass > 0.55 && (now - lastFlash) > 180){
+      lastFlash = now;
+      flashEl.style.transition = 'none';
+      flashEl.style.opacity = clamp((bass-0.4)*0.55, 0.08, 0.4);
+      requestAnimationFrame(()=>{
+        flashEl.style.transition = 'opacity 0.35s ease';
+        flashEl.style.opacity = 0;
+      });
+    }
+  }
+
+  // ---------------- HAND TRACKING ----------------
+  let latestHands = [];
+  function dist(a,b){ const dx=a.x-b.x, dy=a.y-b.y; return Math.sqrt(dx*dx+dy*dy); }
+
+  const hands = new Hands({ locateFile:(f)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+  hands.setOptions({ maxNumHands:2, modelComplexity:0, minDetectionConfidence:0.6, minTrackingConfidence:0.6 });
+  hands.onResults((results) => {
+    latestHands = [];
+    if(results.multiHandLandmarks){
+      for(let i=0;i<results.multiHandLandmarks.length;i++){
+        latestHands.push({ landmarks: results.multiHandLandmarks[i] });
+      }
+    }
+  });
+
+  let camera;
+  function initCamera(){
+    camera = new Camera(video, { onFrame: async () => { await hands.send({image: video}); }, width:640, height:480 });
+    return camera.start();
+  }
+
+  function isFist(lm){
+    const pinch = dist(lm[4], lm[8]);
+    const wristMid = dist(lm[0], lm[12]);
+    return pinch < 0.055 && wristMid < 0.15;
+  }
+  function countExtendedFingers(lm){
+    let count=0;
+    const pairs = [[8,6],[12,10],[16,14],[20,18]];
+    for(const [tip,pip] of pairs){ if(lm[tip].y < lm[pip].y - 0.02) count++; }
+    return count;
+  }
+
+  // ---------------- EFFECT STATE ----------------
+  let scratchOn=false, loopOn=false, echoOn=false;
+  let lastScratchJump=0;
+  let loopStart=0, loopLen=0.28, loopDeckRef=null;
+  let leftGesture = { count:0, startTime:0, fired:false };
+  let rightGesture = { count:0, startTime:0, setFired:false };
+  let cues = [null, null, null]; // {time, el}
+  let prevHandY = {}; // per-slot previous y for velocity
+  let spinbackActive=false, spinbackStart=0, spinbackDuration=850, spinbackEl=null, spinbackFromRate=1;
+  let lastSpinback=0;
+
+  function jumpCue(idx){
+    const c = cues[idx];
+    if(!c) return;
+    try{ c.el.currentTime = c.time; }catch(e){}
+    cueEls[idx].classList.add('on','armed');
+    setTimeout(()=>cueEls[idx].classList.remove('on','armed'), 220);
+  }
+  function setCue(idx, xf){
+    const el = dominantEl(xf);
+    cues[idx] = { time: el.currentTime, el };
+    cueEls[idx].classList.add('set');
+  }
+
+  function triggerSpinback(xf){
+    if(spinbackActive) return;
+    const now = performance.now();
+    if(now - lastSpinback < 1400) return;
+    lastSpinback = now;
+    spinbackActive = true;
+    spinbackStart = now;
+    spinbackEl = dominantEl(xf);
+    spinbackFromRate = spinbackEl.playbackRate || 1;
+    fxSpin.classList.add('on');
+  }
+  function updateSpinback(now){
+    if(!spinbackActive) return;
+    const t = clamp01((now - spinbackStart) / spinbackDuration);
+    if(t < 1){
+      const rate = lerp(spinbackFromRate, 0.04, t*t);
+      spinbackEl.playbackRate = clamp(rate, 0.04, 4);
+    } else {
+      spinbackEl.playbackRate = 1.0;
+      spinbackActive = false;
+      fxSpin.classList.remove('on');
+    }
+  }
+
+  function updateEffects(nowMs, xf){
+    if(!audioGraphBuilt) return;
+    let leftFist=false, rightFist=false, leftHandY=0.5;
+    let leftRawCount=0, rightRawCount=0;
+    let sawLeft=false, sawRight=false;
+
+    for(const h of latestHands){
+      const lm = h.landmarks;
+      const screenX = 1 - lm[9].x;
+      const screenY = lm[9].y;
+      const fisted = isFist(lm);
+      const fc = fisted ? 0 : countExtendedFingers(lm);
+      const role = screenX < 0.5 ? 'L' : 'R';
+
+      // velocity for spinback (screen space, y grows downward)
+      const key = role;
+      const prevY = prevHandY[key];
+      if(prevY !== undefined){
+        const dy = screenY - prevY.y;
+        const dt = Math.max(0.001, (nowMs - prevY.t)/1000);
+        const vy = dy/dt;
+        if(!fisted && vy > 2.6 && !spinbackActive){ triggerSpinback(xf); }
+      }
+      prevHandY[key] = { y: screenY, t: nowMs };
+
+      if(role === 'L'){
+        sawLeft = true; leftFist = fisted; leftRawCount = fc; leftHandY = 1 - lm[9].y;
+      } else {
+        sawRight = true; rightFist = fisted; rightRawCount = fc;
+      }
+    }
+
+    const dom = dominantEl(xf);
+
+    // SCRATCH + PITCH BEND (left fist)
+    if(leftFist && dom.src && !spinbackActive){
+      scratchOn = true;
+      if(nowMs - lastScratchJump > 90){
+        try{ dom.currentTime = Math.max(0, dom.currentTime - 0.11); }catch(e){}
+        lastScratchJump = nowMs;
+      }
+      const offset = (leftHandY - 0.5);
+      dom.playbackRate = clamp(1 + offset*1.1, 0.35, 1.9);
+    } else {
+      scratchOn = false;
+      if(!spinbackActive){
+        audioElA.playbackRate = lerp(audioElA.playbackRate, 1.0, 0.08);
+        audioElB.playbackRate = lerp(audioElB.playbackRate, 1.0, 0.08);
+      }
+    }
+
+    // LOOP / BEAT REPEAT (right fist)
+    if(rightFist && dom.src){
+      if(!loopOn){ loopOn = true; loopStart = dom.currentTime; loopDeckRef = dom; }
+      if(loopDeckRef === dom && (dom.currentTime - loopStart) >= loopLen){
+        try{ dom.currentTime = loopStart; }catch(e){}
+      }
+    } else { loopOn = false; loopDeckRef = null; }
+
+    // ECHO (both fists)
+    const bothFists = leftFist && rightFist;
+    if(bothFists){
+      echoOn = true;
+      echoWetGain.gain.setTargetAtTime(0.62, audioCtx.currentTime, 0.06);
+      feedbackGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.1);
+    } else if(echoOn){
+      echoOn = false;
+      echoWetGain.gain.setTargetAtTime(0.0, audioCtx.currentTime, 0.9);
+    }
+
+    // EQ KILL (left hand finger count, edge-triggered)
+    if(!leftFist){
+      if(leftRawCount !== leftGesture.count){
+        leftGesture = { count:leftRawCount, startTime:nowMs, fired:false };
+      } else if(!leftGesture.fired && leftRawCount>=1 && leftRawCount<=3 && (nowMs-leftGesture.startTime)>=180){
+        const band = ['low','mid','high'][leftRawCount-1];
+        eqKill[band] = !eqKill[band];
+        applyEqKill();
+        leftGesture.fired = true;
+      }
+    }
+
+    // HOT CUES (right hand finger count, hold=set / tap=jump)
+    if(!rightFist){
+      if(rightRawCount !== rightGesture.count){
+        if(rightGesture.count>=1 && rightGesture.count<=3 && !rightGesture.setFired){
+          const held = nowMs - rightGesture.startTime;
+          if(held > 150 && held < 600) jumpCue(rightGesture.count);
+        }
+        rightGesture = { count:rightRawCount, startTime:nowMs, setFired:false };
+      } else if(!rightGesture.setFired && rightRawCount>=1 && rightRawCount<=3 && (nowMs-rightGesture.startTime)>=600){
+        setCue(rightRawCount, xf);
+        rightGesture.setFired = true;
+      }
+    }
+
+    updateSpinback(nowMs);
+
+    fxScratch.classList.toggle('on', scratchOn);
+    fxLoop.classList.toggle('on', loopOn);
+    fxEcho.classList.toggle('on', echoOn);
+  }
+
+  // ---------------- THREE.JS TOUCH-REACTIVE WATER + BUBBLES ----------------
+  let renderer, scene, camThree, mesh, uniforms, bubblePoints, bubbleUniforms;
+  let smooth = { squeeze:0, spread:0.5, handY:0.5, xf:0.5, cx:0, cy:0, offL:{x:2,y:0}, offR:{x:-2,y:0}, actL:0, actR:0, flowX:0, flowY:0 };
+
+  const NOISE_GLSL = `
+    vec3 mod289(vec3 x){ return x - floor(x*(1.0/289.0))*289.0; }
+    vec4 mod289(vec4 x){ return x - floor(x*(1.0/289.0))*289.0; }
+    vec4 permute(vec4 x){ return mod289(((x*34.0)+1.0)*x); }
+    vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314*r; }
+    float snoise(vec3 v){
+      const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+      const vec4 D = vec4(0.0,0.5,1.0,2.0);
+      vec3 i = floor(v + dot(v, C.yyy));
+      vec3 x0 = v - i + dot(i, C.xxx);
+      vec3 g = step(x0.yzx, x0.xyz);
+      vec3 l = 1.0 - g;
+      vec3 i1 = min(g.xyz, l.zxy);
+      vec3 i2 = max(g.xyz, l.zxy);
+      vec3 x1 = x0 - i1 + C.xxx;
+      vec3 x2 = x0 - i2 + C.yyy;
+      vec3 x3 = x0 - D.yyy;
+      i = mod289(i);
+      vec4 p = permute( permute( permute(
+                i.z + vec4(0.0, i1.z, i2.z, 1.0))
+              + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+              + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+      float n_ = 0.142857142857;
+      vec3 ns = n_ * D.wyz - D.xzx;
+      vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+      vec4 x_ = floor(j * ns.z);
+      vec4 y_ = floor(j - 7.0 * x_);
+      vec4 x = x_ *ns.x + ns.yyyy;
+      vec4 y = y_ *ns.x + ns.yyyy;
+      vec4 h = 1.0 - abs(x) - abs(y);
+      vec4 b0 = vec4(x.xy, y.xy);
+      vec4 b1 = vec4(x.zw, y.zw);
+      vec4 s0 = floor(b0)*2.0 + 1.0;
+      vec4 s1 = floor(b1)*2.0 + 1.0;
+      vec4 sh = -step(h, vec4(0.0));
+      vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+      vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+      vec3 p0 = vec3(a0.xy, h.x);
+      vec3 p1 = vec3(a0.zw, h.y);
+      vec3 p2 = vec3(a1.xy, h.z);
+      vec3 p3 = vec3(a1.zw, h.w);
+      vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+      p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+      vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+      m = m*m;
+      return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+    }
+  `;
+
+  const VERT = NOISE_GLSL + `
+    uniform float uTime;
+    uniform float uBass, uMid, uTreble;
+    uniform float uSqueeze, uSpread, uHandY;
+    uniform vec2 uFlow;
+    uniform vec2 uOffL, uOffR;
+    uniform float uActL, uActR;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    varying float vDisp;
+    varying float vFoam;
+
+    void main(){
+      vec3 p = position;
+      vec3 flow = vec3(uTime*(0.05+uFlow.x*0.4), uTime*0.02, uTime*(0.035+uFlow.y*0.4));
+      float n1 = snoise(p*1.5 + flow);
+      float n2 = snoise(p*3.6 + flow*1.8 + 9.0);
+      float n3 = snoise(p*7.5 + flow*2.6 + 20.0);
+      float amp = 0.13 + uBass*0.4 + uSqueeze*0.2;
+      float disp = n1*amp + n2*0.08*(0.3+uTreble) + n3*0.03;
+
+      float dL = length(p.xy - uOffL);
+      float dR = length(p.xy - uOffR);
+      float rippleL = uActL * exp(-dL*2.2) * (0.4 + 0.3*sin(dL*13.0 - uTime*7.0));
+      float rippleR = uActR * exp(-dR*2.2) * (0.4 + 0.3*sin(dR*13.0 - uTime*7.0));
+      disp += rippleL + rippleR;
+
+      vec3 displaced = p + normal * disp;
+      float scale = 0.85 + uSpread*0.4 + uMid*0.08 + (uHandY-0.5)*0.15;
+      displaced *= scale;
+
+      vDisp = disp;
+      vFoam = smoothstep(0.16, 0.38, abs(n2) + abs(n3)*0.6 + max(rippleL,rippleR)*0.8);
+      vNormal = normalize(normalMatrix * normal);
+      vec4 mv = modelViewMatrix * vec4(displaced, 1.0);
+      vPos = mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }
+  `;
+
+  const FRAG = `
+    precision highp float;
+    uniform float uTime;
+    uniform float uTreble;
+    uniform float uCrossfade;
+    uniform vec3 uTintA;
+    uniform vec3 uTintB;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    varying float vDisp;
+    varying float vFoam;
+
+    void main(){
+      vec3 viewDir = normalize(-vPos);
+      vec3 n = normalize(vNormal);
+      float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 2.1);
+      float shimmer = sin(vDisp*26.0 + uTime*2.2) * 0.5 + 0.5;
+      vec3 tint = mix(uTintA, uTintB, uCrossfade);
+      vec3 water = mix(vec3(0.97,0.99,1.0), tint, fresnel*0.3 + shimmer*0.08);
+      vec3 foamColor = vec3(1.0,1.0,1.0);
+      vec3 color = mix(water, foamColor, vFoam*0.9);
+      float sparkle = pow(shimmer, 12.0) * fresnel;
+      color += sparkle * 0.75;
+      float alpha = clamp(0.1 + fresnel*0.58 + shimmer*0.06 + vFoam*0.4, 0.04, 0.95);
+      gl_FragColor = vec4(color, alpha);
+    }
+  `;
+
+  function makeBubbleTexture(){
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx2 = c.getContext('2d');
+    const g = ctx2.createRadialGradient(32,26,2, 32,32,32);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+    g.addColorStop(0.7, 'rgba(255,255,255,0.08)');
+    g.addColorStop(1, 'rgba(255,255,255,0.0)');
+    ctx2.fillStyle = g;
+    ctx2.beginPath(); ctx2.arc(32,32,32,0,Math.PI*2); ctx2.fill();
+    ctx2.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx2.lineWidth = 1.5;
+    ctx2.beginPath(); ctx2.arc(32,32,28,0,Math.PI*2); ctx2.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+
+  const BUBBLE_COUNT = 90;
+  let bubbleData = [];
+
+  function initBubbles(){
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(BUBBLE_COUNT*3);
+    const sizes = new Float32Array(BUBBLE_COUNT);
+    for(let i=0;i<BUBBLE_COUNT;i++){
+      const r = 1.0 + Math.random()*2.6;
+      const theta = Math.random()*Math.PI*2;
+      const y = (Math.random()-0.5)*3.2;
+      positions[i*3] = Math.cos(theta)*r*0.9;
+      positions[i*3+1] = y;
+      positions[i*3+2] = Math.sin(theta)*r*0.6 - 0.6;
+      sizes[i] = 0.05 + Math.random()*0.16;
+      bubbleData.push({ speed: 0.15+Math.random()*0.35, phase: Math.random()*Math.PI*2, baseX: positions[i*3], baseZ: positions[i*3+2], driftAmp: 0.15+Math.random()*0.25 });
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+    geo.setAttribute('size', new THREE.BufferAttribute(sizes,1));
+    const tex = makeBubbleTexture();
+    const mat = new THREE.PointsMaterial({ map: tex, transparent:true, depthWrite:false, size: 0.17, sizeAttenuation:true, color: 0xffffff, opacity: 0.7, blending: THREE.AdditiveBlending });
+    bubblePoints = new THREE.Points(geo, mat);
+    scene.add(bubblePoints);
+  }
+
+  function updateBubbles(dt, bassBoost){
+    const pos = bubblePoints.geometry.attributes.position;
+    const t = performance.now()*0.001;
+    for(let i=0;i<BUBBLE_COUNT;i++){
+      const d = bubbleData[i];
+      let y = pos.getY(i);
+      y += (d.speed + bassBoost*0.4) * dt;
+      if(y > 1.7){ y = -1.7; }
+      const x = d.baseX + Math.sin(t*0.6 + d.phase) * d.driftAmp;
+      const z = d.baseZ + Math.cos(t*0.5 + d.phase) * d.driftAmp*0.6;
+      pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+  }
+
+  function initThree(){
+    const canvas = document.getElementById('glcanvas');
+    renderer = new THREE.WebGLRenderer({ canvas, alpha:true, antialias:true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+
+    scene = new THREE.Scene();
+    camThree = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 100);
+    camThree.position.z = 4.4;
+
+    uniforms = {
+      uTime:{value:0}, uBass:{value:0}, uMid:{value:0}, uTreble:{value:0},
+      uSqueeze:{value:0}, uSpread:{value:0.5}, uHandY:{value:0.5},
+      uCrossfade:{value:0.5},
+      uFlow:{value:new THREE.Vector2(0,0)},
+      uOffL:{value:new THREE.Vector2(2,0)}, uOffR:{value:new THREE.Vector2(-2,0)},
+      uActL:{value:0}, uActR:{value:0},
+      uTintA:{value:new THREE.Color(0x6fc8ff)},
+      uTintB:{value:new THREE.Color(0xffb37a)}
+    };
+
+    const geo = new THREE.IcosahedronGeometry(1.35, 3);
+    const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent:true, depthWrite:false, side: THREE.DoubleSide });
+    mesh = new THREE.Mesh(geo, mat);
+    scene.add(mesh);
+
+    initBubbles();
+
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      camThree.aspect = window.innerWidth/window.innerHeight;
+      camThree.updateProjectionMatrix();
+    });
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      showError('Graphics driver reset (GPU timeout). Please reload the page — the scene is now lighter, this should be rare.');
+    }, false);
+  }
+
+  let lastT = 0, prevCentroid = null;
+  function animate(t){
+    const dt = lastT ? Math.min(0.05,(t-lastT)/1000) : 0.016;
+    lastT = t;
+    updateAudioBands();
+
+    let squeeze=0, spread=0.5, handY=0.5, xf=null, cx=0.5, cy=0.5, haveHand=false;
+    let handL=null, handR=null;
+
+    for(const h of latestHands){
+      const lm = h.landmarks;
+      const sx = 1 - lm[9].x;
+      if(sx < 0.5) handL = lm; else handR = lm;
+    }
+
+    if(latestHands.length >= 1){
+      haveHand = true;
+      const h0 = latestHands[0].landmarks;
+      const pinch = dist(h0[4], h0[8]);
+      const sp = dist(h0[4], h0[20]);
+      squeeze = 1 - clamp01((pinch - 0.02)/0.28);
+      spread = clamp01((sp - 0.12)/0.28);
+      handY = 1 - h0[9].y;
+      cx = h0[9].x; cy = h0[9].y;
+
+      if(audioGraphBuilt){
+        const cutoff = 150 + (1-squeeze)*10000;
+        masterFilter.frequency.setTargetAtTime(cutoff, audioCtx.currentTime, 0.05);
+        masterGain.gain.setTargetAtTime(0.15 + spread*0.85, audioCtx.currentTime, 0.08);
+      }
+    } else if(audioGraphBuilt){
+      masterFilter.frequency.setTargetAtTime(18000, audioCtx.currentTime, 0.1);
+    }
+
+    if(latestHands.length >= 2){
+      const c0 = latestHands[0].landmarks[9], c1 = latestHands[1].landmarks[9];
+      const d = dist(c0, c1);
+      xf = clamp01((d - 0.12) / 0.55);
+      cx = (c0.x + c1.x)/2; cy = (c0.y + c1.y)/2;
+    }
+
+    smooth.squeeze = lerp(smooth.squeeze, squeeze, 0.15);
+    smooth.spread = lerp(smooth.spread, spread, 0.12);
+    smooth.handY = lerp(smooth.handY, handY, 0.1);
+    if(xf !== null){ smooth.xf = lerp(smooth.xf, xf, 0.1); setCrossfade(smooth.xf); }
+
+    const worldX = haveHand ? (0.5-cx)*3.2 : 0;
+    const worldY = haveHand ? (0.5-cy)*2.2 : 0;
+    if(haveHand){
+      smooth.cx = lerp(smooth.cx, worldX, 0.08);
+      smooth.cy = lerp(smooth.cy, worldY, 0.08);
+    } else {
+      smooth.cx = lerp(smooth.cx, 0, 0.04);
+      smooth.cy = lerp(smooth.cy, 0, 0.04);
+    }
+
+    // flow direction from centroid velocity
+    if(haveHand){
+      if(prevCentroid){
+        const vx = (worldX - prevCentroid.x)/Math.max(dt,0.001);
+        const vy = (worldY - prevCentroid.y)/Math.max(dt,0.001);
+        smooth.flowX = lerp(smooth.flowX, clamp(vx*0.15, -1, 1), 0.1);
+        smooth.flowY = lerp(smooth.flowY, clamp(vy*0.15, -1, 1), 0.1);
+      }
+      prevCentroid = { x: worldX, y: worldY };
+    } else {
+      smooth.flowX = lerp(smooth.flowX, 0, 0.05);
+      smooth.flowY = lerp(smooth.flowY, 0, 0.05);
+      prevCentroid = null;
+    }
+
+    // per-hand offsets for ripple (relative to mesh/world center)
+    if(handL){
+      const wx = (0.5 - handL[9].x)*3.2, wy = (0.5 - handL[9].y)*2.2;
+      smooth.offL.x = lerp(smooth.offL.x, wx - smooth.cx, 0.25);
+      smooth.offL.y = lerp(smooth.offL.y, wy - smooth.cy, 0.25);
+      smooth.actL = lerp(smooth.actL, 1, 0.15);
+    } else { smooth.actL = lerp(smooth.actL, 0, 0.1); }
+    if(handR){
+      const wx = (0.5 - handR[9].x)*3.2, wy = (0.5 - handR[9].y)*2.2;
+      smooth.offR.x = lerp(smooth.offR.x, wx - smooth.cx, 0.25);
+      smooth.offR.y = lerp(smooth.offR.y, wy - smooth.cy, 0.25);
+      smooth.actR = lerp(smooth.actR, 1, 0.15);
+    } else { smooth.actR = lerp(smooth.actR, 0, 0.1); }
+
+    updateEffects(t, smooth.xf);
+
+    uniforms.uTime.value = t*0.001;
+    uniforms.uBass.value = bassE;
+    uniforms.uMid.value = midE;
+    uniforms.uTreble.value = trebE;
+    uniforms.uSqueeze.value = smooth.squeeze;
+    uniforms.uSpread.value = smooth.spread;
+    uniforms.uHandY.value = smooth.handY;
+    uniforms.uCrossfade.value = smooth.xf;
+    uniforms.uFlow.value.set(smooth.flowX, smooth.flowY);
+    uniforms.uOffL.value.set(smooth.offL.x, smooth.offL.y);
+    uniforms.uOffR.value.set(smooth.offR.x, smooth.offR.y);
+    uniforms.uActL.value = smooth.actL;
+    uniforms.uActR.value = smooth.actR;
+
+    mesh.position.x = smooth.cx;
+    mesh.position.y = smooth.cy;
+    mesh.rotation.y += 0.0012 + trebE*0.002;
+    mesh.rotation.x = Math.sin(t*0.0002)*0.06;
+
+    bubblePoints.position.x = smooth.cx;
+    bubblePoints.position.y = smooth.cy*0.6;
+    updateBubbles(dt, bassE);
+
+    renderer.render(scene, camThree);
+
+    barFilter.style.width = ((1-smooth.squeeze)*100)+'%';
+    barVolume.style.width = (smooth.spread*100)+'%';
+    barBass.style.width = (bassE*100)+'%';
+
+    requestAnimationFrame(animate);
+  }
+
+  // ---------------- BOOT ----------------
+  startBtn.addEventListener('click', async () => {
+    startBtn.disabled = true;
+    startBtn.textContent = 'STARTING…';
+    try{
+      buildAudioGraph();
+      await audioCtx.resume();
+      await initCamera();
+      initThree();
+      setCrossfade(0.5);
+      startOverlay.classList.add('fade-out');
+      setTimeout(()=> startOverlay.style.display='none', 650);
+      requestAnimationFrame(animate);
+    }catch(e){
+      console.error(e);
+      showError('Could not start: ' + (e.message||e) + ' — check camera/mic permissions and reload.');
+      startBtn.disabled = false;
+      startBtn.textContent = 'TRY AGAIN';
+    }
+  });
+})();
+</script>
+</body>
+</html>
